@@ -1,0 +1,14 @@
+{
+  "name": "SettlementLedger",
+  "properties": {
+    "type": "AzureSqlTable",
+    "linkedServiceName": {
+      "referenceName": "SandboxSql",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {
+      "schema": "dbo",
+      "table": "SettlementLedger"
+    }
+  }
+}

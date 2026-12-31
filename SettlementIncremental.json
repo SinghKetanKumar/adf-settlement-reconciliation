@@ -1,0 +1,118 @@
+{
+  "name": "SettlementIncremental",
+  "properties": {
+    "concurrency": 1,
+    "activities": [
+      {
+        "name": "Bounds",
+        "type": "Lookup",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.00:10:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 30
+        },
+        "typeProperties": {
+          "dataset": {
+            "referenceName": "SettlementFeed",
+            "type": "DatasetReference"
+          },
+          "firstRowOnly": true,
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": "SELECT last_seq AS lo, COALESCE((SELECT MAX(seq) FROM dbo.SettlementFeed),last_seq) AS hi FROM dbo.BatchControl WHERE id=1"
+          }
+        }
+      },
+      {
+        "name": "CopyWindow",
+        "type": "Copy",
+        "dependsOn": [
+          {
+            "activity": "Bounds",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:10:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 30
+        },
+        "typeProperties": {
+          "source": {
+            "type": "AzureSqlSource",
+            "sqlReaderQuery": {
+              "type": "Expression",
+              "value": "@concat('SELECT seq,payment,paise,state FROM dbo.SettlementFeed WHERE seq > ',string(activity('Bounds').output.firstRow.lo),' AND seq <= ',string(activity('Bounds').output.firstRow.hi))"
+            }
+          },
+          "sink": {
+            "type": "AzureSqlSink",
+            "writeBehavior": "upsert",
+            "upsertSettings": {
+              "useTempDB": true,
+              "keys": [
+                "seq"
+              ]
+            }
+          },
+          "enableStaging": false
+        },
+        "inputs": [
+          {
+            "referenceName": "SettlementFeed",
+            "type": "DatasetReference"
+          }
+        ],
+        "outputs": [
+          {
+            "referenceName": "SettlementLedger",
+            "type": "DatasetReference"
+          }
+        ]
+      },
+      {
+        "name": "Reconcile",
+        "type": "SqlServerStoredProcedure",
+        "dependsOn": [
+          {
+            "activity": "CopyWindow",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:10:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 30
+        },
+        "typeProperties": {
+          "storedProcedureName": "dbo.CommitWindow",
+          "storedProcedureParameters": {
+            "low": {
+              "type": "Int64",
+              "value": {
+                "type": "Expression",
+                "value": "@activity('Bounds').output.firstRow.lo"
+              }
+            },
+            "high": {
+              "type": "Int64",
+              "value": {
+                "type": "Expression",
+                "value": "@activity('Bounds').output.firstRow.hi"
+              }
+            }
+          }
+        },
+        "linkedServiceName": {
+          "referenceName": "SandboxSql",
+          "type": "LinkedServiceReference"
+        }
+      }
+    ]
+  }
+}
